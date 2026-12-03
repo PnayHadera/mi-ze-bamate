@@ -332,7 +332,7 @@ const COLORS = [
   ["#7fb0e6","#b2d0f2"],["#ab97dc","#cfc2ee"],["#ef9ab9","#f6c4d6"],["#6fcfc4","#a8e5de"]
 ];
 const RD = 3; // ready countdown seconds
-const STORE = "hk-quiz-cfg-v3";
+const STORE = "hk-quiz-cfg-v4";
 const REDUCE = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function flameDots(xs, y){ return xs.map(x=>`<rect x="${x-2.5}" y="${y}" width="5" height="10" rx="1"/><path d="M${x} ${y-9} q4 5 0 8 q-4 -3 0 -8z" fill="#e8590c"/>`).join(""); }
@@ -362,7 +362,7 @@ const EXAMPLE = {
   "איתן מאיר",
   "מיכל ימין",
   "אורטל חן",
-  "קורין",
+  "קורין טורג'מן",
   "ערן אברהם",
   "גלית לילה",
   "מנור בן יוסף",
@@ -383,8 +383,9 @@ const EXAMPLE = {
   "חדוה חממי",
   "הילה גוב לוסון",
   "כפיר ספיר",
-  "מורן לזרובסקי",
-  "ענת חדד"
+  "מורן לזר ורשילובסקי",
+  "ענת חדד",
+  "יניב דרי"
  ],
  "questions": [
   {
@@ -409,7 +410,7 @@ const EXAMPLE = {
   },
   {
    "text": "הדרך של ___ היא להכיר את כולם ולתת להם להרגיש כחלק מפנאי העיר.\n״אני קוראת לה האמא של הבית של פנאי העיר שדואגת לכולם״",
-   "correct": "קורין"
+   "correct": "קורין טורג'מן"
   },
   {
    "text": "יש אנשים שלא רק ממלאים תפקיד, אלא מביאים איתם אור, משמעות וערך אמיתי לעשייה. מעבר לתפקידך כסמנכ\"ל, יש בך את היכולת לראות את התמונה הגדולה, להוביל קדימה ולתת מקום לאנשים\n״לאדם שמאיר את הדרך ✨״",
@@ -497,7 +498,7 @@ const EXAMPLE = {
   },
   {
    "text": "מלאה באהבה וטוב לב. נדיבה, חייכנית ונמרצת\n״כל אחד הוא אור קטן, אבל את פרוג׳קטור״",
-   "correct": "מורן לזרובסקי"
+   "correct": "מורן לזר ורשילובסקי"
   }
  ]
 };
@@ -818,7 +819,8 @@ function renderSetup(){
   function validQs(){ return cfg.questions.filter(q => clean(q.text,400) && cfg.staff.includes(q.correct)); }
   function refreshStatus(){
     const n = validQs().length, ok = n && cfg.staff.length >= 2;
-    status.replaceChildren(ok ? h("span",{class:"ok-mark"}, `${n} שאלות מוכנות`) : (cfg.staff.length < 2 ? "צריך לפחות שני עובדים" : "צריך שאלה אחת לפחות עם תשובה מהרשימה"));
+    const broken = cfg.questions.filter(q => clean(q.text,400) && !cfg.staff.includes(q.correct)).length;
+    status.replaceChildren(ok ? h("span",{class:"ok-mark"}, `${n} שאלות מוכנות`) : "", broken ? h("span",{style:"color:var(--bad);font-weight:700;margin-inline-start:10px"}, `${broken} פרגונים בלי תשובה מהרשימה: בחרו להם שם מחדש`) : "", ok ? "" : (cfg.staff.length < 2 ? "צריך לפחות שני עובדים" : "צריך שאלה אחת לפחות עם תשובה מהרשימה"));
     startBtn.disabled = !ok;
     staffInfo.textContent = `${cfg.staff.length} עובדים · בכל שאלה יוצגו ${Math.min(8, cfg.staff.length)} נרות`;
   }
@@ -939,7 +941,7 @@ function startEmitLoop(){
 }
 function ranked(){ return Object.keys(H.scores).sort((a,b)=>H.scores[b]-H.scores[a]); }
 function pubState(){
-  const s = {v:2, phase:H.phase, qi:H.qi, n:H.qs.length};
+  const s = {v:2, phase:H.phase, qi:H.qi, n:H.qs.length, people: H.cfg.staff.slice(0,200)};
   if (H.phase === "ready") s.at = H.readyAt + FB.offset, s.RD = RD;
   if (H.cur && (H.phase==="question" || H.phase==="reveal")){
     Object.assign(s, {qid:H.cur.qid, text:H.cur.text, opts:H.cur.opts, sym:H.qi % 8, T:T(), at: H.startedAt + FB.offset});
@@ -1146,8 +1148,27 @@ function startPlayer(){
   const nameIn = h("input",{id:"fullname", maxlength:"40", placeholder:"הקלידו את השם", autocomplete:"name", hidden:true});
   const OTHER = "__other__";
   const nameSel = h("select",{id:"namesel"}, h("option",{value:""},"בחרו את השם שלכם…"), PEOPLE.slice().sort((a,b)=>a.localeCompare(b,"he")).map(n=>h("option",{value:n}, n)), h("option",{value:OTHER},"השם שלי לא ברשימה"));
+  function fillNames(list){
+    const keep = nameSel.value;
+    nameSel.replaceChildren(h("option",{value:""},"בחרו את השם שלכם…"), ...list.slice().sort((a,b)=>a.localeCompare(b,"he")).map(n=>h("option",{value:n}, n)), h("option",{value:OTHER},"השם שלי לא ברשימה"));
+    if ([...nameSel.options].some(o=>o.value===keep)) nameSel.value = keep;
+  }
+  let lastCode = "";
+  async function loadNames(){
+    const c = codeIn.value.replace(/\D/g,"");
+    if (c.length !== 4 || c === lastCode || !FB.ok) return;
+    lastCode = c;
+    try{
+      const sn = await FB.m.get(fbRef(`games/${c}/state/people`));
+      const list = (sn.val() || []).map(n=>clean(n,40)).filter(Boolean);
+      if (list.length) fillNames(list);
+    }catch(e){}
+  }
+  codeIn.addEventListener("input", loadNames);
+  setTimeout(loadNames, 300);
   nameSel.addEventListener("change", ()=>{ nameIn.hidden = nameSel.value !== OTHER; if (!nameIn.hidden) nameIn.focus(); });
-  if (saved.name && PEOPLE.includes(saved.name)) nameSel.value = saved.name; else if (saved.name){ nameSel.value = OTHER; nameIn.hidden = false; nameIn.value = saved.name; }
+  if (saved.name && PEOPLE.includes(saved.name)) nameSel.value = saved.name;
+  else if (saved.name && !PEOPLE.includes(saved.name)) { /* resolved after names load */ } else if (saved.name){ nameSel.value = OTHER; nameIn.hidden = false; nameIn.value = saved.name; }
   const err = h("div",{class:"err", role:"alert"});
   const go = h("button",{class:"btn", type:"submit"},"כניסה למשחק");
   const form = h("form",{class:"panel form", novalidate:true, onsubmit: async (e)=>{
